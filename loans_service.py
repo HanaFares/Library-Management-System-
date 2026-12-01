@@ -1,12 +1,14 @@
-from datetime import date, datetime
-from db import fetch_all, execute_query
+from datetime import date, timedelta
+from decimal import Decimal
+from db import fetch_all, transaction, require_changed
+from validation import money, positive_id
 
 
 def get_available_books():
     sql = """
         SELECT book_id, title
         FROM dbo.book
-        WHERE book_status = 'Available'
+        WHERE book_status = 'Available' AND NOT EXISTS (SELECT 1 FROM dbo.loan l WHERE l.book_id=book.book_id AND l.return_date IS NULL)
         ORDER BY title;
     """
     _, rows = fetch_all(sql)
@@ -25,9 +27,8 @@ def get_members_list():
 
 def get_employee_ids():
     sql = """
-        SELECT DISTINCT emp_id
-        FROM dbo.loan
-        WHERE emp_id IS NOT NULL
+        SELECT emp_id
+        FROM dbo.employee
         ORDER BY emp_id;
     """
     _, rows = fetch_all(sql)
@@ -86,81 +87,73 @@ def list_loans(status_filter=""):
     return rows
 
 
+def _date(value, default):
+    if not value:
+        return default
+    try:
+        return date.fromisoformat(value)
+    except (ValueError, TypeError):
+        raise ValueError("Enter a valid date.") from None
+
 def create_loan(book_id, mem_id, emp_id=None, issue_date=None, due_date=None):
-    bid = int(book_id)
-    mid = int(mem_id)
-    eid = int(emp_id) if emp_id not in (None, "") else None
+    bid, mid, eid = positive_id(book_id), positive_id(mem_id), positive_id(emp_id)
+    issued = _date(issue_date, date.today())
+    due = _date(due_date, issued + timedelta(days=14))
+    if due < issued or issued > date.today():
+        raise ValueError("Check issue and due dates.")
+    with transaction() as cursor:
+        cursor.execute("SELECT book_status FROM dbo.book WITH (UPDLOCK,HOLDLOCK) WHERE book_id=?", (bid,))
+        row = cursor.fetchone()
+        if not row or row[0] != "Available":
+            raise ValueError("Book is unavailable.")
+        cursor.execute("SELECT 1 FROM dbo.loan WHERE book_id=? AND return_date IS NULL", (bid,))
+        if cursor.fetchone():
+            raise ValueError("Book already has an open loan.")
+        cursor.execute("INSERT dbo.loan(mem_id,book_id,emp_id,issue_date,due_date,return_date) OUTPUT INSERTED.loan_id VALUES (?,?,?,?,?,NULL)", (mid,bid,eid,issued,due))
+        loan_id=cursor.fetchone()[0]
+        cursor.execute("UPDATE dbo.book SET book_status='Borrowed' WHERE book_id=?", (bid,))
+        require_changed(cursor)
+        return loan_id
 
-    _, book_rows = fetch_all("SELECT book_status FROM dbo.book WHERE book_id = ?;", (bid,))
-    if not book_rows:
-        raise ValueError("Selected book does not exist.")
-    if book_rows[0][0] != "Available":
-        raise ValueError("Selected book is not available for loan.")
-
-    insert_loan_sql = """
-        INSERT INTO dbo.loan (mem_id, book_id, emp_id, issue_date, due_date, return_date)
-        OUTPUT INSERTED.loan_id
-        VALUES (
-            ?,
-            ?,
-            ?,
-            COALESCE(NULLIF(?, ''), CAST(GETDATE() AS DATE)),
-            COALESCE(NULLIF(?, ''), DATEADD(DAY, 14, COALESCE(NULLIF(?, ''), CAST(GETDATE() AS DATE)))),
-            NULL
-        );
-    """
-    _, inserted = fetch_all(
-        insert_loan_sql,
-        (mid, bid, eid, issue_date, due_date, issue_date),
-    )
-    new_loan_id = inserted[0][0]
-
-    execute_query(
-        "UPDATE dbo.book SET book_status = 'Borrowed' WHERE book_id = ?;",
-        (bid,),
-    )
-    return new_loan_id
-
-
-def return_loan(loan_id, return_date=None, fine_per_day=5.0):
-    lid = int(loan_id)
-    rate = float(fine_per_day) if fine_per_day not in (None, "") else 5.0
-
-    _, loan_rows = fetch_all(
-        "SELECT book_id, due_date FROM dbo.loan WHERE loan_id = ?;",
-        (lid,),
-    )
-    if not loan_rows:
-        raise ValueError("Loan record not found.")
-
-    book_id = int(loan_rows[0][0])
-    due_dt = loan_rows[0][1]
-
-    if return_date:
-        ret_dt = datetime.strptime(return_date, "%Y-%m-%d").date()
-    else:
-        ret_dt = date.today()
-
-    if hasattr(due_dt, "date"):
-        due_dt = due_dt.date()
-
-    late_days = max(0, (ret_dt - due_dt).days)
-    fine_amount = round(late_days * rate, 2)
-
-    execute_query(
-        "UPDATE dbo.loan SET return_date = ? WHERE loan_id = ?;",
-        (ret_dt, lid),
-    )
-    execute_query(
-        "UPDATE dbo.book SET book_status = 'Available' WHERE book_id = ?;",
-        (book_id,),
-    )
-    return late_days, fine_amount
-
+def return_loan(loan_id, return_date=None, fine_per_day="5.00"):
+    lid = positive_id(loan_id)
+    rate = money(fine_per_day, maximum=Decimal("99999999.99"))
+    returned = _date(return_date, date.today())
+    if returned > date.today():
+        raise ValueError("Return cannot be in the future.")
+    with transaction() as cursor:
+        cursor.execute("SELECT book_id FROM dbo.loan WHERE loan_id=?", (lid,))
+        row=cursor.fetchone()
+        if not row:
+            raise ValueError("Loan not found.")
+        bid=row[0]
+        cursor.execute("SELECT book_id FROM dbo.book WITH (UPDLOCK,HOLDLOCK) WHERE book_id=?", (bid,))
+        if not cursor.fetchone():
+            raise ValueError("Book not found.")
+        cursor.execute("SELECT issue_date,due_date,return_date FROM dbo.loan WITH (UPDLOCK,HOLDLOCK) WHERE loan_id=?", (lid,))
+        issued,due,previous=cursor.fetchone()
+        if previous is not None:
+            raise ValueError("Loan has already been returned.")
+        if returned < issued:
+            raise ValueError("Return cannot precede issue date.")
+        days=max(0,(returned-due).days)
+        fine=money(days*rate)
+        cursor.execute("UPDATE dbo.loan SET return_date=? WHERE loan_id=? AND return_date IS NULL", (returned,lid))
+        require_changed(cursor)
+        cursor.execute("INSERT dbo.loan_payment(loan_id,fine_amount,paid,fine_rate) VALUES (?,?,0,?)", (lid,fine,rate))
+        cursor.execute("UPDATE dbo.book SET book_status='Available' WHERE book_id=?", (bid,))
+        require_changed(cursor)
+        return days,fine
 
 def update_fine(loan_id, fine_amount, loan_status):
-    lid = int(loan_id)
-    _, loan_rows = fetch_all("SELECT loan_id FROM dbo.loan WHERE loan_id = ?;", (lid,))
-    if not loan_rows:
-        raise ValueError("Loan record not found.")
-    return True
+    lid=positive_id(loan_id)
+    amount=money(fine_amount)
+    if loan_status not in ("Returned","Paid"):
+        raise ValueError("Choose Returned or Paid.")
+    with transaction() as cursor:
+        cursor.execute("SELECT return_date FROM dbo.loan WITH (UPDLOCK,HOLDLOCK) WHERE loan_id=?", (lid,))
+        row=cursor.fetchone()
+        if not row or row[0] is None:
+            raise ValueError("Only returned loans can be paid or adjusted.")
+        cursor.execute("UPDATE dbo.loan_payment SET fine_amount=?,paid=? WHERE loan_id=?", (amount,loan_status=="Paid",lid))
+        require_changed(cursor)
