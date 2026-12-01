@@ -58,7 +58,7 @@ def get_dashboard_stats():
     if active_rows:
         stats["active_loans"] = active_rows[0][0]
 
-    _, fine_rows = fetch_all("SELECT COALESCE(SUM(fine_amount), 0) FROM dbo.Loan_Fine;")
+    _, fine_rows = fetch_all("SELECT COALESCE(SUM(fine_amount), 0) FROM dbo.Loan_Fine WHERE loan_status <> 'Paid';")
     if fine_rows:
         stats["total_fines"] = float(fine_rows[0][0])
 

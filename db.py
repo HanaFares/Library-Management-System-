@@ -1,70 +1,60 @@
+import os
+from contextlib import contextmanager
 import pyodbc
 
-SERVER_NAME = "(local)"
-DATABASE_NAME = "library_db"
-
-DRIVERS = [
-    "{ODBC Driver 18 for SQL Server}",
-    "{ODBC Driver 17 for SQL Server}",
-    "{SQL Server}",
-]
-
+SERVER_NAME = os.getenv("DB_SERVER", "(local)")
+DATABASE_NAME = os.getenv("DB_NAME", "library_db")
+DRIVERS = [os.getenv("DB_DRIVER", "ODBC Driver 18 for SQL Server"), "ODBC Driver 17 for SQL Server"]
 
 class DatabaseError(Exception):
     pass
 
-
 def get_connection():
     last_error = None
-    for driver in DRIVERS:
+    for driver in dict.fromkeys(DRIVERS):
         conn_str = (
-            f"Driver={driver};"
-            f"Server={SERVER_NAME};"
-            f"Database={DATABASE_NAME};"
-            "Trusted_Connection=yes;"
-            "TrustServerCertificate=yes;"
+            f"Driver={{{driver}}};Server={SERVER_NAME};Database={DATABASE_NAME};"
+            f"TrustServerCertificate={os.getenv('DB_TRUST_CERT', 'yes')};"
         )
+        user = os.getenv("DB_USER")
+        if user:
+            def quote(value):
+                return "{" + value.replace("}", "}}") + "}"
+            conn_str += f"UID={quote(user)};PWD={quote(os.getenv('DB_PASSWORD', ''))};"
+        else:
+            conn_str += "Trusted_Connection=yes;"
         try:
-            return pyodbc.connect(conn_str, timeout=5)
-        except pyodbc.Error as ex:
-            last_error = ex
+            return pyodbc.connect(conn_str, timeout=5, autocommit=False)
+        except pyodbc.Error as exc:
+            last_error = exc
+    raise DatabaseError("Database connection failed. Check configuration.") from last_error
 
-    raise DatabaseError(
-        f"Failed to connect to database '{DATABASE_NAME}' on server '{SERVER_NAME}'. "
-        f"Verify SQL Server service status and server name. Details: {last_error}"
-    )
-
+@contextmanager
+def transaction():
+    conn = get_connection()
+    try:
+        yield conn.cursor()
+        conn.commit()
+    except pyodbc.Error as exc:
+        conn.rollback()
+        raise DatabaseError("Database operation failed. Check data and existing relationships.") from exc
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 def fetch_all(sql, params=()):
-    try:
-        with get_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute(sql, params)
-            columns = [col[0] for col in cursor.description] if cursor.description else []
-            rows = cursor.fetchall()
-            return columns, rows
-    except DatabaseError:
-        raise
-    except pyodbc.Error as ex:
-        raise DatabaseError(f"Failed to fetch data from database: {ex}") from ex
-
+    with transaction() as cursor:
+        cursor.execute(sql, params)
+        columns = [col[0] for col in cursor.description] if cursor.description else []
+        return columns, cursor.fetchall()
 
 def execute_query(sql, params=()):
-    conn = None
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
+    with transaction() as cursor:
         cursor.execute(sql, params)
-        conn.commit()
         return cursor.rowcount
-    except DatabaseError:
-        if conn:
-            conn.rollback()
-        raise
-    except pyodbc.Error as ex:
-        if conn:
-            conn.rollback()
-        raise DatabaseError(f"Failed to execute database operation: {ex}") from ex
-    finally:
-        if conn:
-            conn.close()
+
+def require_changed(cursor):
+    if cursor.rowcount != 1:
+        raise ValueError("Record not found or changed by another operation.")
