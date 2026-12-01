@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Members Management</title>
+    <style>
+        * { box-sizing: border-box; font-family: "Segoe UI", Arial, sans-serif; }
+        body { margin: 0; background: #f4f6f9; color: #1f2937; }
+        .topbar {
+            background: #111827;
+            color: #fff;
+            padding: 16px 32px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .topbar h1 { margin: 0; font-size: 20px; }
+        .nav-links { display: flex; gap: 10px; align-items: center; }
+        .nav-links a {
+            color: #e5e7eb;
+            text-decoration: none;
+            padding: 7px 14px;
+            border-radius: 6px;
+            background: #374151;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        .nav-links a.active { background: #2563eb; color: #fff; }
+        .container { max-width: 1280px; margin: 24px auto; padding: 0 20px; }
+        .panel {
+            background: #fff;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+        }
+        .panel h2 { margin: 0 0 14px; font-size: 16px; color: #111827; }
+        .form-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 12px;
+            align-items: end;
+        }
+        label { display: block; font-size: 12px; color: #4b5563; margin-bottom: 4px; font-weight: 600; }
+        input, select {
+            width: 100%;
+            padding: 8px 10px;
+            border: 1px solid #d1d5db;
+            border-radius: 6px;
+            font-size: 14px;
+            background: #fff;
+        }
+        button {
+            padding: 9px 14px;
+            border: none;
+            border-radius: 6px;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .btn-primary { background: #2563eb; color: #fff; }
+        .btn-success { background: #059669; color: #fff; }
+        .btn-danger { background: #dc2626; color: #fff; }
+        .btn-muted { background: #e5e7eb; color: #1f2937; }
+        .filter-row {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+        .filter-row input { width: auto; min-width: 240px; }
+        .alert {
+            padding: 12px 16px;
+            border-radius: 8px;
+            margin-bottom: 16px;
+            font-size: 14px;
+            font-weight: 500;
+        }
+        .alert-success { background: #d1fae5; color: #065f46; }
+        .alert-error { background: #fee2e2; color: #991b1b; }
+        .table-wrap {
+            background: #fff;
+            border-radius: 10px;
+            overflow-x: auto;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+        }
+        table { width: 100%; border-collapse: collapse; }
+        th {
+            background: #1f2937;
+            color: #fff;
+            padding: 12px;
+            text-align: left;
+            font-size: 13px;
+        }
+        td {
+            padding: 10px 12px;
+            border-bottom: 1px solid #e5e7eb;
+            font-size: 13px;
+            vertical-align: middle;
+        }
+        tr:hover { background: #f9fafb; }
+        .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+        .inline-edit { display: flex; gap: 6px; flex-wrap: wrap; }
+        .inline-edit input { width: 105px; padding: 5px 7px; font-size: 12px; }
+    </style>
+</head>
+<body>
+    <div class="topbar">
+        <h1>Library Management System - Members</h1>
+        <div class="nav-links">
+            <a href="/books">Books</a>
+            <a href="/members" class="active">Members</a>
+            <a href="/loans">Loans &amp; Fines</a>
+            <a href="/admin">Admin</a>
+        </div>
+    </div>
+
+    <div class="container">
+        {% if message %}
+        <div class="alert {{ 'alert-error' if error else 'alert-success' }}">{{ message }}</div>
+        {% endif %}
+
+        <div class="panel">
+            <h2>Add New Member</h2>
+            <form method="POST" action="/members/add">
+                <div class="form-grid">
+                    <div>
+                        <label for="f_name">First Name</label>
+                        <input type="text" id="f_name" name="f_name" required>
+                    </div>
+                    <div>
+                        <label for="l_name">Last Name</label>
+                        <input type="text" id="l_name" name="l_name" required>
+                    </div>
+                    <div>
+                        <label for="mem_type">Member Type</label>
+                        <input type="text" id="mem_type" name="mem_type" placeholder="Student / Faculty" required>
+                    </div>
+                    <div>
+                        <label for="state">State</label>
+                        <input type="text" id="state" name="state">
+                    </div>
+                    <div>
+                        <label for="city">City</label>
+                        <input type="text" id="city" name="city">
+                    </div>
+                    <div>
+                        <label for="pin_code">Pin Code</label>
+                        <input type="text" id="pin_code" name="pin_code">
+                    </div>
+                    <div>
+                        <label for="contact_no">Phone / Contact</label>
+                        <input type="text" id="contact_no" name="contact_no">
+                    </div>
+                    <div>
+                        <button type="submit" class="btn-primary">Add Member</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+
+        <div class="panel">
+            <h2>Search Members</h2>
+            <form method="GET" action="/members" class="filter-row">
+                <input type="text" name="search" value="{{ search }}" placeholder="Search by name, type, city, or phone...">
+                <button type="submit" class="btn-primary">Search</button>
+                <a href="/members"><button type="button" class="btn-muted">Reset</button></a>
+            </form>
+        </div>
+
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Full Name</th>
+                        <th>Type</th>
+                        <th>State</th>
+                        <th>City</th>
+                        <th>Pin Code</th>
+                        <th>Contacts</th>
+                        <th>Update / Delete</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for m in members %}
+                    <tr>
+                        <td>{{ m[0] }}</td>
+                        <td><strong>{{ m[3] }}</strong></td>
+                        <td>{{ m[4] }}</td>
+                        <td>{{ m[5] if m[5] else '-' }}</td>
+                        <td>{{ m[6] if m[6] else '-' }}</td>
+                        <td>{{ m[7] if m[7] else '-' }}</td>
+                        <td>{{ m[8] if m[8] else '-' }}</td>
+                        <td>
+                            <div class="actions">
+                                <form method="POST" action="/members/update/{{ m[0] }}" class="inline-edit">
+                                    <input type="text" name="f_name" value="{{ m[1] }}" required>
+                                    <input type="text" name="l_name" value="{{ m[2] }}" required>
+                                    <input type="text" name="mem_type" value="{{ m[4] }}" required>
+                                    <input type="text" name="state" value="{{ m[5] if m[5] else '' }}" placeholder="State">
+                                    <input type="text" name="city" value="{{ m[6] if m[6] else '' }}" placeholder="City">
+                                    <input type="text" name="pin_code" value="{{ m[7] if m[7] else '' }}" placeholder="Pin">
+                                    <button type="submit" class="btn-success">Save</button>
+                                </form>
+                                <form method="POST" action="/members/delete/{{ m[0] }}" onsubmit="return confirm('Delete this member?');">
+                                    <button type="submit" class="btn-danger">Delete</button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="8">No members found.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</body>
+</html>

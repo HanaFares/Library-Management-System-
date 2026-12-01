@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Admin &amp; System Status</title>
+    <style>
+        * { box-sizing: border-box; font-family: "Segoe UI", Arial, sans-serif; }
+        body { margin: 0; background: #f4f6f9; color: #1f2937; }
+        .topbar {
+            background: #111827;
+            color: #fff;
+            padding: 16px 32px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .topbar h1 { margin: 0; font-size: 20px; }
+        .nav-links { display: flex; gap: 10px; align-items: center; }
+        .nav-links a {
+            color: #e5e7eb;
+            text-decoration: none;
+            padding: 7px 14px;
+            border-radius: 6px;
+            background: #374151;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        .nav-links a.active { background: #2563eb; color: #fff; }
+        .container { max-width: 1280px; margin: 24px auto; padding: 0 20px; }
+        .panel {
+            background: #fff;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+        }
+        .panel h2 { margin: 0 0 14px; font-size: 16px; color: #111827; }
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+            gap: 14px;
+        }
+        .stat-card {
+            background: #f9fafb;
+            border: 1px solid #e5e7eb;
+            border-radius: 8px;
+            padding: 16px;
+        }
+        .stat-label { font-size: 12px; color: #4b5563; font-weight: 600; margin-bottom: 6px; }
+        .stat-value { font-size: 24px; font-weight: 700; color: #111827; }
+        .badge-ok {
+            display: inline-block;
+            background: #dcfce7;
+            color: #166534;
+            padding: 4px 10px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: 700;
+        }
+        .badge-err {
+            display: inline-block;
+            background: #fee2e2;
+            color: #991b1b;
+            padding: 4px 10px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: 700;
+        }
+        .info-list { margin: 12px 0 0; padding-left: 18px; font-size: 14px; line-height: 1.8; }
+    </style>
+</head>
+<body>
+    <div class="topbar">
+        <h1>Library Management System - Admin &amp; System</h1>
+        <div class="nav-links">
+            <a href="/books">Books</a>
+            <a href="/members">Members</a>
+            <a href="/loans">Loans &amp; Fines</a>
+            <a href="/admin" class="active">Admin</a>
+        </div>
+    </div>
+
+    <div class="container">
+        <div class="panel">
+            <h2>System &amp; Database Status</h2>
+            {% if health.connected %}
+            <span class="badge-ok">Connected</span>
+            {% else %}
+            <span class="badge-err">Disconnected</span>
+            {% endif %}
+            <ul class="info-list">
+                <li><strong>Database:</strong> {{ health.db_name }}</li>
+                <li><strong>Engine:</strong> {{ health.version }}</li>
+                <li><strong>Default Loan Period:</strong> {{ health.default_loan_days }} days</li>
+                <li><strong>Default Fine Rate:</strong> {{ health.default_fine_per_day }} per late day</li>
+            </ul>
+        </div>
+
+        <div class="panel">
+            <h2>Library Overview</h2>
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-label">Total Books</div>
+                    <div class="stat-value">{{ stats.total_books }}</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Available Books</div>
+                    <div class="stat-value">{{ stats.available_books }}</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Borrowed Books</div>
+                    <div class="stat-value">{{ stats.borrowed_books }}</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Total Members</div>
+                    <div class="stat-value">{{ stats.total_members }}</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Total Loans</div>
+                    <div class="stat-value">{{ stats.total_loans }}</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Active Loans</div>
+                    <div class="stat-value">{{ stats.active_loans }}</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-label">Total Fines</div>
+                    <div class="stat-value">{{ "%.2f"|format(stats.total_fines) }}</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>
